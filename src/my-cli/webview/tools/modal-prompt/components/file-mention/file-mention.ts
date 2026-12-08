@@ -9,6 +9,13 @@ export { resolveFileMentionAliases } from './mention-aliases';
 const stylesId = 'cli-file-mention-styles';
 const maxVisibleItems = 40;
 
+// Route-group folders — "(marketing)" in Next.js — are what people navigate a
+// routes tree by. Typing the start of a group's name puts it above other folder
+// matches: the bonus outweighs the small edge a shorter name like "marquee"
+// gets for "mar", but not a clearly better match elsewhere.
+const routeGroupPattern = /^\(.+\)$/;
+const routeGroupBonus = 3;
+
 // A mention as typed so far, for Ctrl+Backspace: also a bare "@" and an unclosed @"… quote.
 const partialMentionPattern = /(?<=^|\s)@(?:"[^"\n]*"?|\S*)/g;
 
@@ -252,6 +259,7 @@ export function mountFileMentionPicker(
 		// before files (the explorer "folders first" rule), then by relevance, then
 		// alphabetical. Grouping by tier first is what keeps a weakly path-matched
 		// folder from leapfrogging a strong file name match. "@@" drops folders.
+		// A "(group)" folder whose name you start typing gets routeGroupBonus.
 		const query = filter.trim();
 		const allowVscode = query.startsWith('.');
 
@@ -271,7 +279,10 @@ export function mountFileMentionPicker(
 			}
 			const nameMatch = fuzzyMatch(query, entry.name);
 			if (nameMatch) {
-				return { entry, score: nameMatch.score, namePositions: nameMatch.positions, tier: 1 };
+				// Match starting at "(" or at the first letter inside it.
+				const isRouteGroupStart = entry.isDirectory && nameMatch.positions[0] <= 1 && routeGroupPattern.test(entry.name);
+				const score = nameMatch.score + (isRouteGroupStart ? routeGroupBonus : 0);
+				return { entry, score, namePositions: nameMatch.positions, tier: 1 };
 			}
 			const displayPathMatch = entry.displayPath ? fuzzyMatch(query, entry.displayPath) : undefined;
 			if (displayPathMatch) {

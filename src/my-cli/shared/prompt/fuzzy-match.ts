@@ -13,7 +13,14 @@ export type FuzzyMatch = {
 	positions: number[];
 };
 
-const separators = new Set([' ', '-', '_', '.', '/', '\\']);
+// A character right after one of these starts a word. Brackets, "@" and "+"
+// delimit words in framework route names — "(marketing)", "[id]", "@modal",
+// "+page" — so "mar" hits the start of "(marketing)", not its middle.
+const separators = new Set([' ', '-', '_', '.', '/', '\\', '(', ')', '[', ']', '{', '}', '@', '+']);
+
+// Route-name markers that can open a name. The name really starts after one,
+// so "mar" on "(marketing)" is a match from the start, like on "marketing".
+const leadingMarkers = new Set(['(', '[', '@', '+']);
 
 export function fuzzyMatch(query: string, target: string): FuzzyMatch | undefined {
 	if (!query) {
@@ -29,6 +36,7 @@ export function fuzzyMatch(query: string, target: string): FuzzyMatch | undefine
 	const positions: number[] = [];
 	let score = 0;
 	let searchFrom = 0;
+	const nameStart = t.length > 1 && leadingMarkers.has(t[0]) ? 1 : 0;
 
 	for (const char of q) {
 		const index = t.indexOf(char, searchFrom);
@@ -42,13 +50,19 @@ export function fuzzyMatch(query: string, target: string): FuzzyMatch | undefine
 		if (index === 0 || separators.has(t[index - 1])) {
 			charScore += 8;
 		}
-		// Consecutive runs beat scattered hits with the same boundaries.
 		const previous = positions.length > 0 ? positions[positions.length - 1] : -1;
-		if (previous === index - 1) {
+		if (previous < 0) {
+			// Matching from the start of the name beats any later word start:
+			// "mar" ranks "marquee" above "benefit-marquee".
+			if (index <= nameStart) {
+				charScore += 5;
+			}
+		} else if (previous === index - 1) {
+			// Consecutive runs beat scattered hits with the same boundaries.
 			charScore += 5;
 		}
 		// Gaps cost a little, so tighter alignments rank first.
-		const gap = previous >= 0 ? index - previous - 1 : index;
+		const gap = previous >= 0 ? index - previous - 1 : Math.max(0, index - nameStart);
 		score += charScore - Math.min(gap, 3) * 0.5;
 
 		positions.push(index);
