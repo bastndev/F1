@@ -18,6 +18,7 @@ export const PERSONAL_MISTAKES: Record<string, string> = {
 	'Analia': 'analiza',
 	'sirculo': 'circulo',
 	'abanzado': 'avanzado',
+	'supbase': 'supabase',
 
 
 	// NOTES
