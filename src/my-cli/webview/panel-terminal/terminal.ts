@@ -370,7 +370,7 @@ const toolsController = layoutRight
 			isCliBusy: () => footerPickers.isActiveCliBusy(),
 			translatePrompt: rpc.translatePrompt,
 			preparePromptWithAttachments: rpc.preparePromptWithAttachments,
-			requestWorkspaceFiles: () => rpc.workspaceFiles.request(),
+			requestWorkspaceFiles: (query: string) => rpc.workspaceFiles.request(query),
 			requestWorkspaceSkills: () => rpc.workspaceSkills.request(),
 			openCreateSkill: () => vscode.postMessage({ type: 'mySkills.openCreate' }),
 			requestSpellcheck: (text: string, lang: string, strict: boolean) => rpc.spellcheck.request(text, lang, strict),
@@ -1022,7 +1022,7 @@ window.addEventListener('message', (event: MessageEvent<ServerMessage>) => {
 	}
 
 	if (message.type === 'workspace.files') {
-		rpc.workspaceFiles.resolve(message.id, message.files);
+		rpc.workspaceFiles.resolve(message.id, { files: message.files, complete: message.complete });
 		return;
 	}
 

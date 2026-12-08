@@ -71,7 +71,8 @@ export type WebviewToHostMessage =
 	| { type: 'prompt.prepare'; id: string; text: string; attachments: ImageAttachment[] }
 	| { type: 'prompt.spellcheck'; id: string; text: string; lang: string; strict: boolean }
 	| { type: 'prompt.injectRules'; id: string; sessionId: string; text: string; marker: string; focusReporting?: boolean }
-	| { type: 'workspace.listFiles'; id: string }
+	// query: only used when the host answers with a partial list (workspace too big to send whole).
+	| { type: 'workspace.listFiles'; id: string; query?: string }
 	| { type: 'workspace.listSkills'; id: string }
 	| { type: 'mySkills.openCreate' }
 	| { type: 'voice.speak'; text: string; lang?: string; chunks?: string[] }
@@ -104,7 +105,8 @@ export type HostToWebviewMessage =
 	| { type: 'prompt.spellResult'; id: string; issues: SpellIssue[] }
 	| { type: 'prompt.rulesInjected'; id: string; ok: boolean }
 	| { type: 'cli.rulesLoaded'; sessionId: string }
-	| { type: 'workspace.files'; id: string; files: FileMentionEntry[] }
+	// complete: see FileMentionList.
+	| { type: 'workspace.files'; id: string; files: FileMentionEntry[]; complete: boolean }
 	| { type: 'workspace.skills'; id: string; skills: WorkspaceSkill[] }
 	| { type: 'workspace.skillsChanged' }
 	| { type: 'voice.state'; state: VoiceState; message?: string; progress?: VoiceProgress }
@@ -124,6 +126,7 @@ export type InboundWebviewMessage = {
 	launchGuard?: AgentLaunchGuardMessage;
 	source?: string;
 	id?: string;
+	query?: string;
 	text?: string;
 	chunks?: unknown;
 	final?: boolean;

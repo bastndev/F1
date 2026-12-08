@@ -1,6 +1,6 @@
 import { mountKeymapsPanel } from './modal-keymaps/keymaps';
 import { mountPromptPanel } from './modal-prompt/prompt';
-import type { ImageAttachment, PromptTranslateRequest, PromptTranslateResult, FileMentionEntry, SpellIssue, WorkspaceSkill } from '../../shared/prompt';
+import type { ImageAttachment, PromptTranslateRequest, PromptTranslateResult, FileMentionRequest, SpellIssue, WorkspaceSkill } from '../../shared/prompt';
 import type { VoiceProgress, VoiceState } from '../../shared/voice/voice-types';
 import { mountTranslatorPanel } from './modal-translator/translator';
 import { mountUsePanel } from './modal-use/use';
@@ -34,7 +34,7 @@ export type ToolContext = {
 	translatePrompt?: (request: PromptTranslateRequest) => Promise<PromptTranslateResult>;
 	getTerminalSelection?: () => string;
 	preparePromptWithAttachments?: (text: string, attachments: ImageAttachment[]) => Promise<string>;
-	requestWorkspaceFiles?: () => Promise<FileMentionEntry[]>;
+	requestWorkspaceFiles?: FileMentionRequest;
 	requestWorkspaceSkills?: () => Promise<WorkspaceSkill[]>;
 	openCreateSkill?: () => void;
 	requestSpellcheck?: (text: string, lang: string, strict: boolean) => Promise<SpellIssue[]>;

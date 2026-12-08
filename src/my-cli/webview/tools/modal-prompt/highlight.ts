@@ -7,7 +7,7 @@
  * textarea is transparent (text + bg) so the overlay content shows, but the
  * caret is still rendered by the textarea on top (using caret-color).
  */
-import { skillsTokenPattern, type SpellIssue } from '../../../shared/prompt';
+import { mentionTokenPattern, skillsTokenPattern, type SpellIssue } from '../../../shared/prompt';
 
 export function updatePromptImageHighlight(
 	wrap: HTMLElement,
@@ -66,9 +66,9 @@ function buildPromptHighlightNodes(text: string, selStart: number = -1, selEnd: 
 		const start = (match.index ?? 0) + prefixOffset;
 		tokens.push({ start, end: start + match[2].length, kind: 'numbered-list' });
 	}
-	// @mention: '@' followed by any non-whitespace chars, must be preceded by whitespace or start of string
-	for (const match of text.matchAll(/(?<=^|\s)@\S+/g)) {
-		const kind: TokenKind = match[0].endsWith('/') ? 'mention-folder' : 'mention';
+	// @mention: @path or @"quoted path", preceded by whitespace or start of string
+	for (const match of text.matchAll(mentionTokenPattern)) {
+		const kind: TokenKind = /\/"?$/.test(match[0]) ? 'mention-folder' : 'mention';
 		tokens.push({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length, kind });
 	}
 	// Misspelled words flagged by the host spell-checker.

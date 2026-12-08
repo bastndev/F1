@@ -1,11 +1,16 @@
 import fileMentionCss from './file-mention.css';
-import type { FileMentionEntry, FileMentionRequest } from '../../../../../shared/prompt/file-mention';
+import type { FileMentionEntry, FileMentionList, FileMentionRequest } from '../../../../../shared/prompt/file-mention';
 import { fuzzyMatch } from '../../../../../shared/prompt/fuzzy-match';
 import { matchesShortcut } from '../../../../../../shared/keymaps/cli';
+import { rememberListAliases, rememberPickedMention } from './mention-aliases';
+
+export { resolveFileMentionAliases } from './mention-aliases';
 
 const stylesId = 'cli-file-mention-styles';
-const mentionAliasMap = new Map<string, string>();
 const maxVisibleItems = 40;
+
+// A mention as typed so far, for Ctrl+Backspace: also a bare "@" and an unclosed @"… quote.
+const partialMentionPattern = /(?<=^|\s)@(?:"[^"\n]*"?|\S*)/g;
 
 const ensureStyles = () => {
 	if (document.getElementById(stylesId)) { return; }
@@ -13,36 +18,6 @@ const ensureStyles = () => {
 	s.id = stylesId;
 	s.textContent = fileMentionCss;
 	document.head.append(s);
-};
-
-export function resolveFileMentionAliases(text: string): string {
-	return text.replace(/(?<=^|\s)@\S+/g, (mention) => {
-		const realPath = mentionAliasMap.get(mention);
-		if (realPath) {
-			return `@${realPath}`;
-		}
-
-		if (mention.startsWith('@~/')) {
-			return `@${mention.slice(3)}`;
-		}
-
-		return mention;
-	});
-}
-
-const getEntryDisplayPath = (entry: FileMentionEntry) => entry.displayPath || entry.path;
-
-const getEntryRealPath = (entry: FileMentionEntry) => {
-	return entry.isDirectory && !entry.path.endsWith('/') ? `${entry.path}/` : entry.path;
-};
-
-const getEntryInsertPath = (entry: FileMentionEntry) => {
-	const displayPath = getEntryDisplayPath(entry);
-	return entry.isDirectory && !displayPath.endsWith('/') ? `${displayPath}/` : displayPath;
-};
-
-const registerMentionAlias = (entry: FileMentionEntry) => {
-	mentionAliasMap.set(`@${getEntryInsertPath(entry)}`, getEntryRealPath(entry));
 };
 
 export function mountFileMentionPicker(
@@ -53,36 +28,55 @@ export function mountFileMentionPicker(
 ) {
 	ensureStyles();
 
+	// Only set while the list is on screen.
 	let dropdown: HTMLElement | null = null;
 	let entries: FileMentionEntry[] = [];
 	let activeIndex = 0;
 	let mentionStart = -1; // position of "@" in textarea
 	let currentQuery = '';
-
-	// Cache full workspace list for the lifetime of this prompt panel mount.
-	// Avoids hammering the host with findFiles on every keystroke after "@".
-	let cachedEntries: FileMentionEntry[] | null = null;
-	let entriesInFlight: Promise<FileMentionEntry[]> | null = null;
 	let filterTimer: number | undefined;
+	// Bumped by every open and close: an answer that lands after a newer
+	// keystroke (or after the picker closed) is dropped instead of rendered.
+	let renderSeq = 0;
 
-	// One host round-trip at a time: reuse the in-flight fetch so typing "@" during the
-	// mount warm-up can't kick off a second findFiles.
-	const ensureEntries = (): Promise<FileMentionEntry[]> => {
-		if (cachedEntries) { return Promise.resolve(cachedEntries); }
-		if (!entriesInFlight) {
-			entriesInFlight = requestFiles('')
-				.then((files) => {
-					cachedEntries = files;
-					files.forEach(registerMentionAlias);
-					return files;
-				})
-				.finally(() => { entriesInFlight = null; });
-		}
-		return entriesInFlight;
+	// The full workspace list while one "@" stays open, so typing filters locally
+	// instead of asking the host per keystroke. Dropped on close so the next "@"
+	// sees files created meanwhile (the host answers from memory, so it's cheap).
+	// Only a complete, non-empty list is cached: a timed-out or failed fetch is
+	// retried on the next keystroke instead of sticking as "No files found".
+	let cachedEntries: FileMentionEntry[] | null = null;
+	// Set once the host says the workspace is too big to send whole: from then
+	// on each query goes to the host, which answers with its best candidates.
+	let hostFilters = false;
+
+	type FetchedList = FileMentionList & { query: string };
+	let inFlight: { query: string; promise: Promise<FetchedList> } | null = null;
+
+	// One host round-trip per distinct question: typing "@" during the mount
+	// warm-up reuses that fetch instead of starting a second one.
+	const fetchList = (query: string): Promise<FetchedList> => {
+		// A complete list answers every query, so only send it when the host filters.
+		const asked = hostFilters ? query : '';
+		if (inFlight?.query === asked) { return inFlight.promise; }
+
+		const promise = requestFiles(asked)
+			.catch((): FileMentionList => ({ files: [], complete: false }))
+			.then((list) => {
+				rememberListAliases(list);
+				hostFilters = !list.complete;
+				cachedEntries = list.complete && list.files.length > 0 ? list.files : null;
+				return { ...list, query: asked };
+			});
+		inFlight = { query: asked, promise };
+		const settle = () => {
+			if (inFlight?.promise === promise) { inFlight = null; }
+		};
+		promise.then(settle, settle);
+		return promise;
 	};
 
 	// Warm the cache on mount so the first "@" opens instantly.
-	void ensureEntries();
+	void fetchList('');
 
 	// Portal target: we append the dropdown here (instead of the small textarea wrap)
 	// so it can float freely in the upper area of the whole modal without being
@@ -290,13 +284,11 @@ export function mountFileMentionPicker(
 
 	const selectEntry = (entry: FileMentionEntry) => {
 		// Replace "@query" in textarea with a compact "@~/name " alias.
-		// The real workspace-relative path is kept in mentionAliasMap and restored
-		// just before sending to the CLI.
+		// The real workspace-relative path is pinned in mention-aliases and
+		// restored just before sending to the CLI.
 		const before = textarea.value.slice(0, mentionStart);
 		const after = textarea.value.slice(mentionStart + 1 + currentQuery.length);
-		const insertPath = getEntryInsertPath(entry);
-		const insert = `@${insertPath} `;
-		registerMentionAlias(entry);
+		const insert = `${rememberPickedMention(entry)} `;
 		const newValue = before + insert + after;
 		const pos = before.length + insert.length;
 
@@ -309,18 +301,23 @@ export function mountFileMentionPicker(
 		textarea.dispatchEvent(new Event('input', { bubbles: true }));
 	};
 
-	const closeDropdown = () => {
+	// Forget the pending "@" without touching the list on screen or the cache.
+	const cancelPending = () => {
 		window.clearTimeout(filterTimer);
-		dropdown?.remove();
-		dropdown = null;
+		renderSeq++;
 		mentionStart = -1;
 		currentQuery = '';
+	};
+
+	const closeDropdown = () => {
+		cancelPending();
+		dropdown?.remove();
+		dropdown = null;
 		document.removeEventListener('click', onOutsideClick);
 		// Drop the cache so the *next* "@" trigger refetches from the host. This
-		// is what makes folders/files created while the prompt stays open show up:
-		// delete the whole "@path", type "@" again → fresh findFiles. During a
-		// single open session (typing/filtering after "@") the cache still serves
-		// every keystroke, so we never re-hit the host mid-query.
+		// is what makes folders/files created while the prompt stays open show up.
+		// During a single open session (typing/filtering after "@") the cache still
+		// serves every keystroke, so we never re-hit the host mid-query.
 		cachedEntries = null;
 	};
 
@@ -334,23 +331,35 @@ export function mountFileMentionPicker(
 	// panel unmounts while it is open — the portal outlives the textarea.
 	signal?.addEventListener('abort', () => closeDropdown());
 
-	const openDropdown = async (query: string) => {
-		const isFirstCreation = !dropdown;
+	const openDropdown = async () => {
+		const seq = ++renderSeq;
 
-		if (isFirstCreation) {
+		let available = cachedEntries;
+		if (!available) {
+			let list = await fetchList(currentQuery);
+			// The first answer can reveal that the workspace is too big to send
+			// whole: ask again, this time with the query.
+			if (seq === renderSeq && !list.complete && hostFilters && list.query !== currentQuery) {
+				list = await fetchList(currentQuery);
+			}
+			available = list.files;
+		}
+
+		// The picker closed, or a newer keystroke already asked for something else.
+		if (seq !== renderSeq || mentionStart < 0) { return; }
+
+		const isFirstCreation = !dropdown;
+		if (!dropdown) {
 			dropdown = document.createElement('div');
 			dropdown.className = 'fm-dropdown';
-
 			dropdown.innerHTML = `
 				<div class="fm-list" role="listbox" aria-label="File and folder suggestions"></div>
 			`;
 		}
 
-		const available = cachedEntries ?? await ensureEntries();
+		renderItems(available, currentQuery);
 
-		renderItems(available, query);
-
-		if (isFirstCreation && dropdown) {
+		if (isFirstCreation) {
 			// Append *after* we have real content (and thus real height).
 			// No empty unpositioned box flashes during the initial fetch.
 			// Append to portal so the tall list can live freely above the prompt card.
@@ -386,27 +395,25 @@ export function mountFileMentionPicker(
 		const value = textarea.value;
 
 		// selectEntry appends a trailing space after the path ("@path ").
-		// If the caret is sitting right after that space, skip it before scanning
-		// so the backwards walk reaches '@' in one Ctrl+Backspace press.
+		// If the caret is sitting right after that space, skip it before looking
+		// for the token so '@' is reached in one Ctrl+Backspace press.
 		// We also extend the delete range to consume that trailing space.
 		let scanFrom = caret;
 		if (scanFrom > 0 && value[scanFrom - 1] === ' ') {
 			scanFrom -= 1;
 		}
 
-		// Scan backwards looking for a bare '@' trigger.
-		// Stop at any whitespace that isn't the one space we already skipped.
+		// Find the mention the caret sits in or right after. Matched as whole
+		// tokens (not by scanning back to whitespace) so a quoted
+		// @"~/my notes.md" goes in one press too.
 		let atPos = -1;
-		for (let i = scanFrom - 1; i >= 0; i--) {
-			const ch = value[i];
-			if (ch === '@') {
-				// Valid trigger: at start-of-string OR preceded by whitespace
-				if (i === 0 || /\s/.test(value[i - 1])) {
-					atPos = i;
-				}
+		for (const match of value.matchAll(partialMentionPattern)) {
+			const start = match.index ?? 0;
+			if (start >= scanFrom) { break; }
+			if (scanFrom <= start + match[0].length) {
+				atPos = start;
 				break;
 			}
-			if (/\s/.test(ch)) { break; } // left the token, stop
 		}
 
 		if (atPos === -1) { return false; }
@@ -474,8 +481,9 @@ export function mountFileMentionPicker(
 		}
 
 		if (atPos === -1) {
-			window.clearTimeout(filterTimer);
-			if (dropdown) { closeDropdown(); }
+			// Also when the list never showed: a fetch still in flight must not
+			// pop it open after the "@" is gone.
+			if (dropdown) { closeDropdown(); } else { cancelPending(); }
 			return;
 		}
 
@@ -483,7 +491,7 @@ export function mountFileMentionPicker(
 		currentQuery = value.slice(atPos + 1, caret);
 		window.clearTimeout(filterTimer);
 		filterTimer = window.setTimeout(() => {
-			void openDropdown(currentQuery);
+			void openDropdown();
 		}, 50);
 	});
 }

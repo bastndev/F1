@@ -8,6 +8,7 @@ import { getAgentWebviewHtml } from './webview-html';
 import { getLauncherWebviewHtml } from './launcher-html';
 import { getWebviewAssetUri, getNonce } from './webview-assets';
 import { handleWorkspaceListFiles, handleWorkspaceListSkills } from './workspace';
+import { FileMentionIndex } from './file-mention-index';
 import { translatePromptToEnglish } from './translation/host-prompt-translator';
 import { resolveCustomCliLaunch, validateCustomCliCommandInput } from './terminal-cli/custom-cli';
 import { VoiceController } from './voice/voice-controller';
@@ -26,6 +27,9 @@ export class MyCliViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 	public static readonly viewType = 'f1.myCli';
 	private readonly sessionManager = new CliSessionManager();
 	private readonly smartService = new SmartService();
+	// Workspace file/folder list for the prompt's @-mention picker. Extension-lifetime
+	// so the walk survives webview rebuilds; refreshed by its own file watcher.
+	private readonly fileMentionIndex = new FileMentionIndex();
 	// In-flight Smart launches, keyed by sessionId. The record is shared with the
 	// running _runSmartSession so a `smart.cancel` can flip `cancelled` and abort
 	// the graphify build mid-flight. Present only while the overlay is up.
@@ -233,7 +237,7 @@ export class MyCliViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 			}
 
 			if (message.type === 'workspace.listFiles') {
-				await handleWorkspaceListFiles(webviewView.webview, message);
+				await handleWorkspaceListFiles(webviewView.webview, message, this.fileMentionIndex);
 				return;
 			}
 
@@ -373,6 +377,7 @@ export class MyCliViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 		this.activePromptTranslation?.abort();
 		this.voiceController.dispose();
 		this.sessionManager.dispose();
+		this.fileMentionIndex.dispose();
 	}
 
 	/**

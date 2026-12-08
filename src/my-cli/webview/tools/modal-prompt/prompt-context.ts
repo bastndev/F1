@@ -2,7 +2,7 @@ import type {
 	ImageAttachment,
 	PromptTranslateRequest,
 	PromptTranslateResult,
-	FileMentionEntry,
+	FileMentionRequest,
 	SpellIssue,
 	WorkspaceSkill
 } from '../../../shared/prompt';
@@ -23,7 +23,7 @@ export type PromptContext = {
 	isCliBusy?: () => boolean;
 	translatePrompt?: (request: PromptTranslateRequest) => Promise<PromptTranslateResult>;
 	preparePromptWithAttachments?: (text: string, attachments: ImageAttachment[]) => Promise<string>;
-	requestWorkspaceFiles?: () => Promise<FileMentionEntry[]>;
+	requestWorkspaceFiles?: FileMentionRequest;
 	requestWorkspaceSkills?: () => Promise<WorkspaceSkill[]>;
 	openCreateSkill?: () => void;
 	requestSpellcheck?: (text: string, lang: string, strict: boolean) => Promise<SpellIssue[]>;

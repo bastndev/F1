@@ -1,10 +1,9 @@
 import { pasteMarkerPattern } from './pastes';
 import { skillsTokenPattern } from '../skills';
+// @file/@folder mentions — same shape the highlight overlay recognizes.
+import { mentionTokenPattern } from '../file-mention';
 
 export const imageMarkerPattern = /\[Image #(\d+)\]/g;
-
-// @file/@folder mentions — same shape the highlight overlay recognizes.
-export const mentionTokenPattern = /(?<=^|\s)@\S+/g;
 
 /**
  * Text with all non-typed tokens removed: image markers, collapsed-paste

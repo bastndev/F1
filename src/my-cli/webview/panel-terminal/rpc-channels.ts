@@ -6,7 +6,7 @@
  * message loop resolves/rejects each channel from the matching host reply.
  */
 import { createRpcChannel } from './host-rpc';
-import type { ImageAttachment, PromptTranslateRequest, PromptTranslateResult, FileMentionEntry, SpellIssue, WorkspaceSkill } from '../../shared/prompt';
+import type { ImageAttachment, PromptTranslateRequest, PromptTranslateResult, FileMentionList, SpellIssue, WorkspaceSkill } from '../../shared/prompt';
 import type { WebviewToHostMessage } from '../../shared/protocol';
 
 export type HostRpcChannels = ReturnType<typeof createHostRpcChannels>;
@@ -34,11 +34,14 @@ export const createHostRpcChannels = (post: (message: WebviewToHostMessage) => v
 		send: (id, text, attachments) => post({ type: 'prompt.prepare', id, text, attachments })
 	});
 
-	const workspaceFiles = createRpcChannel<[], FileMentionEntry[]>({
+	const workspaceFiles = createRpcChannel<[string], FileMentionList>({
 		prefix: 'ws-files',
-		timeoutMs: 5000,
-		onTimeout: { resolveWith: [] },
-		send: (id) => post({ type: 'workspace.listFiles', id })
+		// The first "@" may wait on the host's initial walk of a big workspace.
+		timeoutMs: 15000,
+		// Not complete, so the picker asks again on the next keystroke instead of
+		// caching an empty list until "@" is retyped.
+		onTimeout: { resolveWith: { files: [], complete: false } },
+		send: (id, query) => post({ type: 'workspace.listFiles', id, query })
 	});
 
 	const workspaceSkills = createRpcChannel<[], WorkspaceSkill[]>({

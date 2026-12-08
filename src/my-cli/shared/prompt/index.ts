@@ -62,4 +62,5 @@ export type { PromptLang, PromptLanguage } from './languages';
 // File mention picker (@ in prompt textarea) — only the data contract lives in shared.
 // The actual DOM implementation (mountFileMentionPicker + styles) lives in the webview
 // layer under tools/modal-prompt/components/file-mention to keep shared free of presentation.
-export type { FileMentionEntry, FileMentionRequest } from './file-mention';
+export type { FileMentionEntry, FileMentionList, FileMentionRequest } from './file-mention';
+export { mentionTokenPattern, formatMentionToken } from './file-mention';

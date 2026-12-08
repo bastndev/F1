@@ -418,7 +418,7 @@ function initPromptComposer(host: HTMLElement, context: PromptContext, hasActive
 			mountFileMentionPicker(
 				textarea,
 				textareaWrapEl,
-				() => context.requestWorkspaceFiles!(),
+				context.requestWorkspaceFiles,
 				signal
 			);
 		}
