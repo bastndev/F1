@@ -10,7 +10,7 @@ export const PROTECTED_TERMS = new Set<string>([
 	'src', 'end', 'refactor', 'middle', 'pelin','agranda ','agrandalo','ram','low','actualizame',
 	'script', 'emojis','bolitas', 'smart','quitame','check', 'testing', 'analyze', 'armame',
 	'refactorizar','youtube','empaquetaria','astrojs', 'ports', 'change','refactor', 'main','apk',
-	'refactorizacion', 'refactoriza', 'cloude', 'gemini',
+	'refactorizacion', 'refactoriza', 'cloude', 'gemini', 'modificariamos',
 
 	// Frameworks & libraries
 	'react', 'vue', 'angular', 'svelte', 'solid', 'nextjs', 'nuxt', 'astro', 'remix',
