@@ -25,6 +25,19 @@ Following VS Code best practices, F1 uses semantic versioning for all releases.
 
 ---
 ## [2.3.0] - 2026-12-08
+- **Add**: `@@` in the prompt lists files only (no folders); footer toggle `@ all · @@ files` with result count
+- **Add**: Open editor tabs appear first in the `@` list (active tab on top, marked with a dot)
+- **Add**: Hover a path for 1s to see the full path; long paths scroll right-to-left
+- **Better**: Tool windows (Prompt, Translator, Status, Keymaps, Commands) grow on wide panels; narrow layout unchanged
+- **Better**: `@` list matches the chat width, uses file-type icons, keeps names in full and cuts long paths from the start
+- **Better**: Route-group folders like `(marketing)` rank first when you type their name
+- **Better**: One highlight for mouse and keyboard in the `@` list
+- **Perf**: Workspace file list built once and kept in memory, refreshed only when files are created or deleted
+- **fix**: 🐞 Same-name files (e.g. several `index.ts`) could send the wrong path
+- **fix**: 🐞 Folders and files sometimes missing until `@` was retyped (cache, timeouts, 1000-file cap)
+- **fix**: 🐞 Paths with spaces sent broken; now sent as `@"path with spaces"`
+- **fix**: 🐞 Multi-root workspaces could freeze the extension host
+- **fix**: 🐞 `.gitignore` rules with a `/` or a trailing `/` matched the wrong paths
 
 ---
 ## [2.2.1] - 2026-10-26
