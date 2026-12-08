@@ -1,5 +1,6 @@
 .keymaps-modal {
-	width: min(640px, calc(100vw - 32px));
+	/* --tool-scale grows the card on wide panels (tools.ts); 1 everywhere else */
+	width: min(calc(640px * var(--tool-scale, 1)), calc(100vw - 32px));
 	max-height: min(560px, calc(100vh - 32px));
 	display: flex;
 	flex-direction: column;

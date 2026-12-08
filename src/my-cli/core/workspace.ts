@@ -93,5 +93,6 @@ export const handleWorkspaceListFiles = async (
 		id: message.id,
 		files: list.files,
 		complete: list.complete,
+		open: list.open,
 	});
 };

@@ -22,6 +22,8 @@ export type FileMentionEntry = {
 export type FileMentionList = {
 	files: FileMentionEntry[];
 	complete: boolean;
+	/** Paths (as in FileMentionEntry.path) of files open in editor tabs, the active one first. */
+	open?: string[];
 };
 
 export type FileMentionRequest = (query: string) => Promise<FileMentionList>;

@@ -16,6 +16,51 @@ const maxVisibleItems = 40;
 const routeGroupPattern = /^\(.+\)$/;
 const routeGroupBonus = 3;
 
+// Files open in an editor tab get this much on top of their match score.
+const openEditorBonus = 2;
+
+// Row icons: constant markup (never built from file names), tinted via CSS color.
+const folderIconSvg = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M1.5 4.25c0-.69.56-1.25 1.25-1.25h3.38c.33 0 .64.13.87.36L8.1 4.5h5.15c.69 0 1.25.56 1.25 1.25v6.5c0 .69-.56 1.25-1.25 1.25H2.75c-.69 0-1.25-.56-1.25-1.25z"/></svg>';
+const fileIconSvg = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.75h5.25L12.5 5v8.75a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V2.25a.5.5 0 0 1 .5-.5z"/><path d="M9 1.75v3.5h3.5"/></svg>';
+
+// File icons take the color their language is usually shown in, so a column
+// of results reads at a glance. Unknown types keep the neutral gray.
+const fileTints: Record<string, string> = (() => {
+	const groups: Array<[string, string]> = [
+		['#4a9eea', 'ts tsx mts cts'],
+		['#e8d44d', 'js jsx mjs cjs'],
+		['#cbcb41', 'json jsonc json5'],
+		['#a074c4', 'css less'],
+		['#d36a9e', 'scss sass'],
+		['#e8663d', 'html htm'],
+		['#41b883', 'vue'],
+		['#ff5a26', 'svelte astro'],
+		['#5aa6cf', 'md mdx'],
+		['#5b9bd5', 'py'],
+		['#dea584', 'rs'],
+		['#2dbde0', 'go'],
+		['#d08a3e', 'java kt'],
+		['#e0524a', 'rb'],
+		['#8f9ad6', 'php'],
+		['#7fa7d6', 'c h cpp hpp cs'],
+		['#f26b3a', 'swift'],
+		['#2ec4b6', 'dart'],
+		['#89e051', 'sh bash zsh fish'],
+		['#d68b5a', 'yml yaml toml'],
+		['#e8a33d', 'sql'],
+		['#e535ab', 'graphql gql'],
+		['#7c8be0', 'prisma'],
+		['#f2b33d', 'svg'],
+		['#2fb5a5', 'png jpg jpeg gif webp ico avif'],
+	];
+	return Object.fromEntries(groups.flatMap(([color, exts]) => exts.split(' ').map((ext) => [ext, color])));
+})();
+
+const getFileTint = (name: string): string | undefined => {
+	const dot = name.lastIndexOf('.');
+	return dot > 0 ? fileTints[name.slice(dot + 1).toLowerCase()] : undefined;
+};
+
 // A mention as typed so far, for Ctrl+Backspace: also a bare "@" and an unclosed @"… quote.
 const partialMentionPattern = /(?<=^|\s)@(?:"[^"\n]*"?|\S*)/g;
 
@@ -58,6 +103,9 @@ export function mountFileMentionPicker(
 	// on each query goes to the host, which answers with its best candidates.
 	let hostFilters = false;
 
+	// Paths open in editor tabs (from the latest list) → rank, 0 = active tab.
+	let openOrder = new Map<string, number>();
+
 	type FetchedList = FileMentionList & { query: string };
 	let inFlight: { query: string; promise: Promise<FetchedList> } | null = null;
 
@@ -72,6 +120,7 @@ export function mountFileMentionPicker(
 			.catch((): FileMentionList => ({ files: [], complete: false }))
 			.then((list) => {
 				rememberListAliases(list);
+				openOrder = new Map((list.open ?? []).map((openPath, rank) => [openPath, rank]));
 				hostFilters = !list.complete;
 				cachedEntries = list.complete && list.files.length > 0 ? list.files : null;
 				return { ...list, query: asked };
@@ -274,23 +323,24 @@ export function mountFileMentionPicker(
 			if (!allowVscode && isVscodePath(entry.path)) {
 				return undefined;
 			}
+			const openRank = openOrder.get(entry.path);
 			if (!query) {
-				return { entry, score: 0, namePositions: [], tier: 0 };
+				// Bare "@": files open in the editor come first, the active tab on top.
+				return openRank === undefined
+					? { entry, score: 0, namePositions: [], tier: 0 }
+					: { entry, score: -openRank, namePositions: [], tier: 1 };
 			}
+			const openBonus = openRank === undefined ? 0 : openEditorBonus;
 			const nameMatch = fuzzyMatch(query, entry.name);
 			if (nameMatch) {
 				// Match starting at "(" or at the first letter inside it.
 				const isRouteGroupStart = entry.isDirectory && nameMatch.positions[0] <= 1 && routeGroupPattern.test(entry.name);
-				const score = nameMatch.score + (isRouteGroupStart ? routeGroupBonus : 0);
+				const score = nameMatch.score + openBonus + (isRouteGroupStart ? routeGroupBonus : 0);
 				return { entry, score, namePositions: nameMatch.positions, tier: 1 };
 			}
-			const displayPathMatch = entry.displayPath ? fuzzyMatch(query, entry.displayPath) : undefined;
-			if (displayPathMatch) {
-				return { entry, score: displayPathMatch.score, namePositions: [], tier: 0 };
-			}
-			const pathMatch = fuzzyMatch(query, entry.path);
+			const pathMatch = (entry.displayPath ? fuzzyMatch(query, entry.displayPath) : undefined) ?? fuzzyMatch(query, entry.path);
 			if (pathMatch) {
-				return { entry, score: pathMatch.score, namePositions: [], tier: 0 };
+				return { entry, score: pathMatch.score + openBonus, namePositions: [], tier: 0 };
 			}
 			return undefined;
 		};
@@ -311,12 +361,14 @@ export function mountFileMentionPicker(
 		const visible = scored.slice(0, maxVisibleItems);
 		entries = visible.map((s) => s.entry);
 		activeIndex = 0;
+		updateFooter(visible.length, scored.length);
 
 		if (visible.length === 0) {
 			const empty = document.createElement('div');
 			empty.className = 'fm-empty';
 			empty.textContent = 'No files found';
 			list.replaceChildren(empty);
+			textarea.removeAttribute('aria-activedescendant');
 			return;
 		}
 
@@ -325,32 +377,54 @@ export function mountFileMentionPicker(
 		visible.forEach(({ entry, namePositions }, i) => {
 			const item = document.createElement('div');
 			item.className = 'fm-item' + (i === 0 ? ' active' : '');
+			item.id = `fm-option-${i}`;
 			item.dataset.index = String(i);
 			item.setAttribute('role', 'option');
 			item.setAttribute('aria-selected', i === 0 ? 'true' : 'false');
 
 			const iconEl = document.createElement('span');
 			iconEl.className = `fm-icon ${entry.isDirectory ? 'folder' : 'file'}`;
-			iconEl.textContent = entry.isDirectory ? '📁' : '📄';
-			iconEl.setAttribute('aria-hidden', 'true'); // decorative emoji
+			iconEl.innerHTML = entry.isDirectory ? folderIconSvg : fileIconSvg;
+			const tint = entry.isDirectory ? undefined : getFileTint(entry.name);
+			if (tint) {
+				iconEl.style.color = tint;
+			}
+			item.append(iconEl, buildNameSpan(entry.name, namePositions));
+
+			if (openOrder.has(entry.path)) {
+				const openDot = document.createElement('span');
+				openDot.className = 'fm-open-dot';
+				openDot.title = 'Open in editor';
+				item.append(openDot);
+			}
 
 			// Show the real parent path for disambiguation; the inserted token
-			// stays compact via displayPath.
-			const dir = entry.path.includes('/')
-				? entry.path.slice(0, entry.path.lastIndexOf('/')) || '.'
-				: '.';
+			// stays compact via displayPath. Root entries have none to show.
+			// Cut from the start when long (CSS), so the nearest folders stay visible.
+			const dir = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/')) : '';
 			const pathEl = document.createElement('span');
 			pathEl.className = 'fm-path';
-			pathEl.textContent = dir;
+			const pathText = document.createElement('bdi');
+			pathText.dir = 'ltr';
+			pathText.textContent = dir;
+			pathEl.append(pathText);
 			const fullPath = entry.isDirectory && !entry.path.endsWith('/') ? `${entry.path}/` : entry.path;
 			pathEl.addEventListener('mouseenter', () => {
 				window.clearTimeout(pathTipTimer);
 				pathTipTimer = window.setTimeout(() => showPathTip(pathEl, fullPath), pathTipDelayMs);
 			});
 			pathEl.addEventListener('mouseleave', hidePathTip);
+			item.append(pathEl);
 
-			item.append(iconEl, buildNameSpan(entry.name, namePositions), pathEl);
-
+			// One highlight: pointing at a row selects it, like the arrow keys.
+			// mousemove (not mouseenter) so rows scrolling under a resting
+			// pointer during keyboard navigation don't steal the selection.
+			item.addEventListener('mousemove', () => {
+				if (activeIndex !== i) {
+					activeIndex = i;
+					updateActive(false);
+				}
+			});
 			item.addEventListener('mousedown', (e) => {
 				e.preventDefault();
 				selectEntry(entry);
@@ -359,22 +433,58 @@ export function mountFileMentionPicker(
 			frag.appendChild(item);
 		});
 		list.replaceChildren(frag);
+		list.scrollTop = 0;
+		textarea.setAttribute('aria-activedescendant', 'fm-option-0');
+	};
+
+	// Footer: which trigger is active (click the other to switch) and how many
+	// matches there are beyond the visible rows.
+	const updateFooter = (shown: number, total: number) => {
+		const footer = dropdown?.querySelector<HTMLElement>('.fm-footer');
+		if (!footer) { return; }
+		footer.querySelectorAll<HTMLElement>('.fm-mode').forEach((el) => {
+			el.classList.toggle('is-active', el.dataset.trigger === '@'.repeat(triggerLength));
+		});
+		const count = footer.querySelector<HTMLElement>('.fm-count');
+		if (count) {
+			count.textContent = hostFilters ? `${shown} shown`
+				: shown < total ? `${shown} of ${total}`
+				: `${total} ${total === 1 ? 'result' : 'results'}`;
+		}
+	};
+
+	// Swap "@" ↔ "@@" in the textarea, keeping the query and the caret.
+	const switchTrigger = (length: number) => {
+		if (mentionStart < 0 || length === triggerLength) { return; }
+		const caret = textarea.selectionStart ?? 0;
+		const value = textarea.value;
+		const delta = length - triggerLength;
+		textarea.value = value.slice(0, mentionStart) + '@'.repeat(length) + value.slice(mentionStart + triggerLength);
+		textarea.setSelectionRange(caret + delta, caret + delta);
+		textarea.dispatchEvent(new Event('input', { bubbles: true }));
 	};
 
 	const isVscodePath = (entryPath: string): boolean => {
 		return entryPath === '.vscode' || entryPath.startsWith('.vscode/');
 	};
 
-	const updateActive = () => {
+	const updateActive = (keepInView = true) => {
 		if (!dropdown) { return; }
-		dropdown.querySelectorAll('.fm-item').forEach((el, i) => {
+		const list = dropdown.querySelector<HTMLElement>('.fm-list');
+		dropdown.querySelectorAll<HTMLElement>('.fm-item').forEach((el, i) => {
 			const isActive = i === activeIndex;
 			el.classList.toggle('active', isActive);
 			el.setAttribute('aria-selected', isActive ? 'true' : 'false');
-			if (isActive) {
-				(el as HTMLElement).scrollIntoView({ block: 'nearest' });
+			// Scroll the list only — scrollIntoView would also scroll the modal behind it.
+			if (isActive && keepInView && list) {
+				if (el.offsetTop < list.scrollTop) {
+					list.scrollTop = el.offsetTop;
+				} else if (el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight) {
+					list.scrollTop = el.offsetTop + el.offsetHeight - list.clientHeight;
+				}
 			}
 		});
+		textarea.setAttribute('aria-activedescendant', `fm-option-${activeIndex}`);
 	};
 
 	const selectEntry = (entry: FileMentionEntry) => {
@@ -408,6 +518,8 @@ export function mountFileMentionPicker(
 	const closeDropdown = () => {
 		cancelPending();
 		hidePathTip();
+		textarea.removeAttribute('aria-activedescendant');
+		textarea.removeAttribute('aria-controls');
 		dropdown?.remove();
 		dropdown = null;
 		document.removeEventListener('click', onOutsideClick);
@@ -450,10 +562,25 @@ export function mountFileMentionPicker(
 			dropdown = document.createElement('div');
 			dropdown.className = 'fm-dropdown';
 			dropdown.innerHTML = `
-				<div class="fm-list" role="listbox" aria-label="File and folder suggestions"></div>
+				<div class="fm-list" id="fm-listbox" role="listbox" aria-label="File and folder suggestions"></div>
+				<div class="fm-footer">
+					<span class="fm-modes">
+						<span class="fm-mode" data-trigger="@" title="Files and folders">@ all</span>
+						<span class="fm-mode" data-trigger="@@" title="Files only">@@ files</span>
+					</span>
+					<span class="fm-count"></span>
+				</div>
 			`;
 			// Scrolling (wheel or arrow keys) slides the row out from under its label.
 			dropdown.querySelector('.fm-list')?.addEventListener('scroll', hidePathTip);
+			dropdown.querySelectorAll<HTMLElement>('.fm-mode').forEach((el) => {
+				el.addEventListener('mousedown', (e) => {
+					e.preventDefault(); // keep focus (and the caret) in the textarea
+					switchTrigger((el.dataset.trigger ?? '@').length);
+				});
+			});
+			textarea.setAttribute('aria-autocomplete', 'list');
+			textarea.setAttribute('aria-controls', 'fm-listbox');
 		}
 
 		renderItems(available, currentQuery);

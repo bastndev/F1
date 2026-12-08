@@ -31,6 +31,8 @@
 }
 
 .fm-list {
+  /* Rows' offsetTop is measured against the list when keeping the active row in view */
+  position: relative;
   overflow-y: auto;
   flex: 1;
   scrollbar-width: thin;
@@ -48,27 +50,28 @@
   min-width: 0;
 }
 
-.fm-item:hover,
-.fm-item.active {
-  background: var(--vscode-list-hoverBackground, rgba(175,169,236,0.08));
-}
-
+/* One highlight for mouse and keyboard: hovering a row makes it the active one */
 .fm-item.active {
   background: color-mix(in srgb, var(--agent-accent, #534AB7) 14%, transparent);
 }
 
 .fm-icon {
-  font-size: 13px;
+  display: inline-flex;
   flex-shrink: 0;
-  opacity: 0.85;
+  width: 14px;
+  height: 14px;
+  opacity: 0.9;
 }
 
-/* Folder icon orange/yellow, file icon muted */
+/* Folders amber; files gray unless their type has a color (set inline) */
 .fm-icon.folder { color: #e8a742; }
 .fm-icon.file   { color: var(--vscode-descriptionForeground); }
 
+/* The name is what you pick: it keeps its full width (up to 62% of the row)
+   and the path takes what's left, cut from the start. */
 .fm-name {
-  flex: 1;
+  flex: 0 0 auto;
+  max-width: 62%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -82,16 +85,73 @@
   font-weight: 700;
 }
 
+/* File open in an editor tab — these lead the list on a bare "@" */
+.fm-open-dot {
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--agent-accent, #afa9ec);
+  opacity: 0.85;
+}
+
+/* Right-aligned parent path. RTL flow puts the ellipsis at the START, so a long
+   path keeps its nearest folders ("…/settings/billing"); the <bdi dir="ltr">
+   inside keeps the path itself (and its "(group)" parens) reading left-to-right. */
 .fm-path {
+  margin-left: auto;
   font-size: 10px;
   color: var(--vscode-descriptionForeground);
   opacity: 0.55;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 55%;
-  flex-shrink: 0;
+  direction: rtl;
+  flex: 1 1 0;
+  min-width: 0;
   text-align: right;
+}
+
+.fm-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--vscode-editorGroup-border, rgba(128,128,128,0.3)) 70%, transparent);
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  user-select: none;
+}
+
+.fm-modes {
+  display: inline-flex;
+  gap: 4px;
+}
+
+/* "@ all" / "@@ files": the active trigger is lit; click the other to switch */
+.fm-mode {
+  padding: 1px 6px;
+  border-radius: 4px;
+  opacity: 0.55;
+  cursor: pointer;
+  transition: opacity 0.1s, background 0.1s;
+}
+
+.fm-mode:hover {
+  opacity: 0.85;
+}
+
+.fm-mode.is-active {
+  opacity: 1;
+  color: var(--agent-accent, #afa9ec);
+  background: color-mix(in srgb, var(--agent-accent, #534AB7) 12%, transparent);
+}
+
+.fm-count {
+  opacity: 0.6;
+  white-space: nowrap;
 }
 
 .fm-empty {

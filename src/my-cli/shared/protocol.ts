@@ -106,7 +106,7 @@ export type HostToWebviewMessage =
 	| { type: 'prompt.rulesInjected'; id: string; ok: boolean }
 	| { type: 'cli.rulesLoaded'; sessionId: string }
 	// complete: see FileMentionList.
-	| { type: 'workspace.files'; id: string; files: FileMentionEntry[]; complete: boolean }
+	| { type: 'workspace.files'; id: string; files: FileMentionEntry[]; complete: boolean; open?: string[] }
 	| { type: 'workspace.skills'; id: string; skills: WorkspaceSkill[] }
 	| { type: 'workspace.skillsChanged' }
 	| { type: 'voice.state'; state: VoiceState; message?: string; progress?: VoiceProgress }

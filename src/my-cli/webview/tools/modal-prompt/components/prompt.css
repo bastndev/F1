@@ -22,7 +22,8 @@
 
 /* Main container */
 .prompt-modal {
-  width: min(500px, calc(100vw - 32px));
+  /* --tool-scale grows the card on wide panels (tools.ts); 1 everywhere else */
+  width: min(calc(500px * var(--tool-scale, 1)), calc(100vw - 32px));
   min-height: 0;
   background: var(--vscode-editor-background);
   border: 1px solid var(--vscode-editorGroup-border);

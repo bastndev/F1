@@ -62,6 +62,23 @@ export type ToolsControllerOptions = { container: HTMLElement; onToolChange?: (t
 
 const modalId = 'cli-tools-modal';
 
+// Tool cards are designed for a 580px host. On wide panels every card grows by
+// the same factor (exposed as --tool-scale) so they fill ~64% of the panel, up
+// to a 960px host; below ~900px the factor stays 1 and nothing changes.
+const toolBaseWidth = 580;
+const toolWidthShare = 0.64;
+const toolMaxWidth = 960;
+
+const getToolScale = (panelWidth: number) => {
+	return Math.max(1, Math.min(toolMaxWidth, panelWidth * toolWidthShare) / toolBaseWidth);
+};
+
+const applyToolScale = (modal: HTMLElement, host: HTMLElement) => {
+	const scale = getToolScale(modal.clientWidth);
+	host.style.width = `min(${Math.round(toolBaseWidth * scale)}px, calc(100% - 32px))`;
+	host.style.setProperty('--tool-scale', scale.toFixed(3));
+};
+
 const applyStyles = (element: HTMLElement, styles: Partial<CSSStyleDeclaration>) => {
 	for (const [property, value] of Object.entries(styles)) {
 		if (typeof value === 'string') {
@@ -115,6 +132,7 @@ export const createToolsController = ({
 	let activeModal: HTMLElement | null = null;
 	let currentTool: ToolId | null = null;
 	let activeCleanup: ToolCleanup | null = null;
+	let activeResizeObserver: ResizeObserver | null = null;
 	let skillsRefreshFn: (() => void) | null = null;
 
 	// Tools that drive the host-side read-aloud: translator reads translations,
@@ -127,6 +145,8 @@ export const createToolsController = ({
 		const closingTool = currentTool;
 		activeCleanup?.();
 		activeCleanup = null;
+		activeResizeObserver?.disconnect();
+		activeResizeObserver = null;
 		if (closingTool && voiceTools.has(closingTool) && !options?.keepVoice) {
 			stopSpeech?.();
 		}
@@ -259,6 +279,12 @@ export const createToolsController = ({
 		activeCleanup = typeof cleanup === 'function' ? cleanup : null;
 
 		container.append(modal);
+
+		// Size for the panel now (no first frame at the base width), then follow
+		// panel resizes while the modal is open.
+		applyToolScale(modal, host);
+		activeResizeObserver = new ResizeObserver(() => applyToolScale(modal, host));
+		activeResizeObserver.observe(modal);
 
 		modal.tabIndex = -1;
 

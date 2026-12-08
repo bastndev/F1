@@ -1022,7 +1022,7 @@ window.addEventListener('message', (event: MessageEvent<ServerMessage>) => {
 	}
 
 	if (message.type === 'workspace.files') {
-		rpc.workspaceFiles.resolve(message.id, { files: message.files, complete: message.complete });
+		rpc.workspaceFiles.resolve(message.id, { files: message.files, complete: message.complete, open: message.open });
 		return;
 	}
 

@@ -50,6 +50,8 @@ const maxIndexEntries = 20000;
 const maxReplyEntries = 5000;
 // Directories read in parallel during the walk.
 const walkConcurrency = 16;
+// Open editor tabs reported per request (the picker lists them first).
+const maxOpenEditors = 12;
 
 type IndexSnapshot = { entries: FileMentionEntry[]; truncated: boolean };
 
@@ -63,10 +65,12 @@ export class FileMentionIndex implements vscode.Disposable {
 	/** The list for one picker request. `query` only matters when the workspace is too big to send whole. */
 	public async list(query: string): Promise<FileMentionList> {
 		const { entries, truncated } = await this.getSnapshot();
+		// Read per request, never cached: tabs change without any file changing.
+		const open = getOpenEditorPaths();
 		if (!truncated && entries.length <= maxReplyEntries) {
-			return { files: entries, complete: true };
+			return { files: entries, complete: true, open };
 		}
-		return { files: pickCandidates(entries, query.trim()), complete: false };
+		return { files: pickCandidates(entries, query.trim(), open), complete: false, open };
 	}
 
 	public dispose() {
@@ -201,11 +205,64 @@ async function readDirectory(root: vscode.Uri, relativeDir: string): Promise<Arr
 	}
 }
 
+/**
+ * Files open in editor tabs, as index paths: the active tab first, then each
+ * group's active tab, then the rest in tab order. Diff tabs count as their
+ * modified side; anything outside the workspace folders is skipped.
+ */
+function getOpenEditorPaths(): string[] {
+	const { tabGroups } = vscode.window;
+	const tabs = [
+		tabGroups.activeTabGroup.activeTab,
+		...tabGroups.all.map((group) => group.activeTab),
+		...tabGroups.all.flatMap((group) => group.tabs),
+	];
+
+	const paths: string[] = [];
+	for (const tab of tabs) {
+		const uri = getTabUri(tab);
+		const indexPath = uri ? toIndexPath(uri) : undefined;
+		if (indexPath && !paths.includes(indexPath)) {
+			paths.push(indexPath);
+			if (paths.length >= maxOpenEditors) {
+				break;
+			}
+		}
+	}
+	return paths;
+}
+
+function getTabUri(tab: vscode.Tab | undefined): vscode.Uri | undefined {
+	const input = tab?.input;
+	if (input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputNotebook) {
+		return input.uri;
+	}
+	if (input instanceof vscode.TabInputTextDiff) {
+		return input.modified;
+	}
+	return undefined;
+}
+
+// Same path shape as the walk: relative in the first folder, absolute elsewhere.
+function toIndexPath(uri: vscode.Uri): string | undefined {
+	const folder = uri.scheme === 'file' ? vscode.workspace.getWorkspaceFolder(uri) : undefined;
+	if (!folder) {
+		return undefined;
+	}
+	if (folder.index === 0) {
+		return path.relative(folder.uri.fsPath, uri.fsPath).split(path.sep).join('/');
+	}
+	return uri.fsPath.replace(/\\/g, '/');
+}
+
 // Big-workspace path: the best `maxReplyEntries` matches for the query, name
 // matches first (the webview ranks the same way, then re-ranks what it gets).
-function pickCandidates(entries: FileMentionEntry[], query: string): FileMentionEntry[] {
+function pickCandidates(entries: FileMentionEntry[], query: string, open: string[]): FileMentionEntry[] {
 	if (!query) {
-		return entries.slice(0, maxReplyEntries); // walk order: shallowest first
+		// Open files first (the picker lists them on top), then walk order: shallowest first.
+		const openSet = new Set(open);
+		const openEntries = entries.filter((entry) => openSet.has(entry.path));
+		return [...openEntries, ...entries.filter((entry) => !openSet.has(entry.path))].slice(0, maxReplyEntries);
 	}
 
 	const scored: Array<{ entry: FileMentionEntry; score: number }> = [];
