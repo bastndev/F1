@@ -102,13 +102,22 @@ export function mountFileMentionPicker(
 		const taRect = textarea.getBoundingClientRect();
 		const portalRect = portal.getBoundingClientRect();
 
+		// As wide as the prompt card and lined up with it, so long paths have room.
+		// Set before measuring: the height below must be the height at this width.
+		const cardRect = textarea.closest<HTMLElement>('.prompt-modal')?.getBoundingClientRect();
+		if (cardRect && cardRect.width > 0) {
+			dropdown.style.width = `${cardRect.width}px`;
+		}
+
 		// Measure after content is rendered so we have the real list height.
 		const h = dropdown.offsetHeight || 220;
 
 		// Place the *bottom* of the dropdown a few px above the top of the textarea,
 		// relative to the portal (so it can live high up in the modal overlay).
 		const dropdownWidth = dropdown.offsetWidth || 320;
-		const left = (taRect.left - portalRect.left) + (taRect.width - dropdownWidth) / 2;
+		const left = cardRect && cardRect.width > 0
+			? cardRect.left - portalRect.left
+			: (taRect.left - portalRect.left) + (taRect.width - dropdownWidth) / 2;
 		let finalTop = taRect.top - portalRect.top - h - 6;
 		if (finalTop < 12) {
 			finalTop = 12;
@@ -130,6 +139,67 @@ export function mountFileMentionPicker(
 			// Clear legacy bottom positioning from previous implementation
 			bottom: '',
 		});
+	};
+
+	// ── full-path hover label ────────────────────────────────────────
+	// Resting on a row's folder path for a second shows the entry's full path
+	// just above the row; a path too long for the label scrolls right-to-left.
+
+	const pathTipDelayMs = 1000;
+	// Scroll pace for long paths (px/s) — slow enough to read along.
+	const pathTipScrollSpeed = 40;
+	let pathTip: HTMLElement | null = null;
+	let pathTipTimer: number | undefined;
+
+	const hidePathTip = () => {
+		window.clearTimeout(pathTipTimer);
+		pathTip?.remove();
+		pathTip = null;
+	};
+
+	const showPathTip = (pathEl: HTMLElement, fullPath: string) => {
+		const row = pathEl.closest<HTMLElement>('.fm-item');
+		if (!dropdown || !row?.isConnected) { return; }
+		hidePathTip();
+
+		const tip = document.createElement('div');
+		tip.className = 'fm-path-tip';
+		tip.setAttribute('role', 'tooltip');
+		const viewport = document.createElement('div');
+		viewport.className = 'fm-path-tip-viewport';
+		const text = document.createElement('span');
+		text.className = 'fm-path-tip-text';
+		text.textContent = fullPath; // filesystem name: text only, never HTML
+		viewport.append(text);
+		tip.append(viewport);
+
+		const dropdownRect = dropdown.getBoundingClientRect();
+		tip.style.maxWidth = `${dropdownRect.width - 16}px`;
+		portal.appendChild(tip);
+		pathTip = tip;
+
+		// Scroll only the part that doesn't fit; the keyframes rest 20% at each end.
+		const overflow = text.offsetWidth - viewport.clientWidth;
+		if (overflow > 0) {
+			tip.style.setProperty('--fm-scroll-distance', `${-overflow}px`);
+			tip.style.setProperty('--fm-scroll-duration', `${Math.max(3, overflow / pathTipScrollSpeed / 0.6)}s`);
+			tip.classList.add('is-scrolling');
+		}
+
+		// Right edge lined up with the path it explains, just above its row —
+		// below it when the row is too close to the top of the overlay.
+		const portalRect = portal.getBoundingClientRect();
+		const rowRect = row.getBoundingClientRect();
+		const pathRect = pathEl.getBoundingClientRect();
+		const tipWidth = tip.offsetWidth;
+		const tipHeight = tip.offsetHeight;
+		const right = Math.min(pathRect.right, dropdownRect.right - 8);
+		const left = Math.max(dropdownRect.left + 8, right - tipWidth) - portalRect.left;
+		let top = rowRect.top - portalRect.top - tipHeight - 2;
+		if (top < 4) {
+			top = rowRect.bottom - portalRect.top + 2;
+		}
+		Object.assign(tip.style, { left: `${left}px`, top: `${top}px` });
 	};
 
 	/**
@@ -174,6 +244,7 @@ export function mountFileMentionPicker(
 		if (!dropdown) { return; }
 		const list = dropdown.querySelector<HTMLElement>('.fm-list');
 		if (!list) { return; }
+		hidePathTip(); // its row is about to be replaced
 
 		// Fuzzy subsequence ranking (quick-open style): "test-pro" matches
 		// "test-del-projecto.ts". Entries split into tiers — name matches (tier 1)
@@ -260,6 +331,12 @@ export function mountFileMentionPicker(
 			const pathEl = document.createElement('span');
 			pathEl.className = 'fm-path';
 			pathEl.textContent = dir;
+			const fullPath = entry.isDirectory && !entry.path.endsWith('/') ? `${entry.path}/` : entry.path;
+			pathEl.addEventListener('mouseenter', () => {
+				window.clearTimeout(pathTipTimer);
+				pathTipTimer = window.setTimeout(() => showPathTip(pathEl, fullPath), pathTipDelayMs);
+			});
+			pathEl.addEventListener('mouseleave', hidePathTip);
 
 			item.append(iconEl, buildNameSpan(entry.name, namePositions), pathEl);
 
@@ -319,6 +396,7 @@ export function mountFileMentionPicker(
 
 	const closeDropdown = () => {
 		cancelPending();
+		hidePathTip();
 		dropdown?.remove();
 		dropdown = null;
 		document.removeEventListener('click', onOutsideClick);
@@ -363,6 +441,8 @@ export function mountFileMentionPicker(
 			dropdown.innerHTML = `
 				<div class="fm-list" role="listbox" aria-label="File and folder suggestions"></div>
 			`;
+			// Scrolling (wheel or arrow keys) slides the row out from under its label.
+			dropdown.querySelector('.fm-list')?.addEventListener('scroll', hidePathTip);
 		}
 
 		renderItems(available, currentQuery);

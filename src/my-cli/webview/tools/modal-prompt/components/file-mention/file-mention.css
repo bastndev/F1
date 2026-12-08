@@ -11,7 +11,9 @@
   border: 1px solid var(--vscode-editorGroup-border, rgba(128,128,128,0.3));
   border-radius: 8px;
   box-shadow: 0 8px 32px rgba(0,0,0,0.55);
+  /* Fallback only: positionDropdown matches the prompt card's width */
   width: 320px;
+  max-width: calc(100% - 24px);
   max-height: 240px;
   overflow: hidden;
   display: flex;
@@ -87,7 +89,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 120px;
+  max-width: 55%;
   flex-shrink: 0;
   text-align: right;
 }
@@ -99,4 +101,58 @@
   text-align: center;
   font-size: 11px;
   font-style: italic;
+}
+
+/* Full path of a row, shown after resting on its folder path for 1s.
+   Lives in the modal overlay (not the list) so it can float above the
+   first row. Gray like the path column, but at full strength to stay readable. */
+.fm-path-tip {
+  position: absolute;
+  z-index: 10000;
+  box-sizing: border-box;
+  padding: 3px 8px;
+  background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background, #1e1e2e));
+  border: 1px solid var(--vscode-editorHoverWidget-border, rgba(128,128,128,0.35));
+  border-radius: 5px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+  color: var(--vscode-descriptionForeground, #a0a0a0);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-transform: none;
+  pointer-events: none;
+  animation: fm-tip-in 0.12s ease-out;
+}
+
+.fm-path-tip-viewport {
+  overflow: hidden;
+}
+
+.fm-path-tip-text {
+  display: inline-block;
+  /* Full text width, or the box shrinks to the label and nothing ever overflows */
+  width: max-content;
+}
+
+/* Too long to fit: rest on the start, scroll right-to-left to the end, rest, repeat */
+.fm-path-tip.is-scrolling .fm-path-tip-text {
+  animation: fm-path-scroll var(--fm-scroll-duration, 6s) linear infinite;
+}
+
+@keyframes fm-path-scroll {
+  0%, 20%   { transform: translateX(0); }
+  80%, 100% { transform: translateX(var(--fm-scroll-distance, 0)); }
+}
+
+@keyframes fm-tip-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* No motion: wrap the path instead of scrolling it */
+@media (prefers-reduced-motion: reduce) {
+  .fm-path-tip { white-space: normal; overflow-wrap: anywhere; animation: none; }
+  .fm-path-tip-text { width: auto; }
+  .fm-path-tip.is-scrolling .fm-path-tip-text { animation: none; }
 }
