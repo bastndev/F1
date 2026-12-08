@@ -19,6 +19,7 @@ export const PERSONAL_MISTAKES: Record<string, string> = {
 	'sirculo': 'circulo',
 	'abanzado': 'avanzado',
 	'supbase': 'supabase',
+	'acho': 'ancho',
 
 
 	// NOTES
