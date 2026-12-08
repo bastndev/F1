@@ -33,6 +33,8 @@ export function mountFileMentionPicker(
 	let entries: FileMentionEntry[] = [];
 	let activeIndex = 0;
 	let mentionStart = -1; // position of "@" in textarea
+	// "@" lists files and folders; "@@" lists files only. The query starts after it.
+	let triggerLength = 1;
 	let currentQuery = '';
 	let filterTimer: number | undefined;
 	// Bumped by every open and close: an answer that lands after a newer
@@ -178,13 +180,18 @@ export function mountFileMentionPicker(
 		// always outrank path-only matches (tier 0). Within each tier, folders come
 		// before files (the explorer "folders first" rule), then by relevance, then
 		// alphabetical. Grouping by tier first is what keeps a weakly path-matched
-		// folder from leapfrogging a strong file name match.
+		// folder from leapfrogging a strong file name match. "@@" drops folders.
 		const query = filter.trim();
 		const allowVscode = query.startsWith('.');
 
 		type ScoredEntry = { entry: FileMentionEntry; score: number; namePositions: number[]; tier: number };
 
+		const filesOnly = triggerLength === 2;
+
 		const scoreEntry = (entry: FileMentionEntry): ScoredEntry | undefined => {
+			if (filesOnly && entry.isDirectory) {
+				return undefined;
+			}
 			if (!allowVscode && isVscodePath(entry.path)) {
 				return undefined;
 			}
@@ -287,7 +294,7 @@ export function mountFileMentionPicker(
 		// The real workspace-relative path is pinned in mention-aliases and
 		// restored just before sending to the CLI.
 		const before = textarea.value.slice(0, mentionStart);
-		const after = textarea.value.slice(mentionStart + 1 + currentQuery.length);
+		const after = textarea.value.slice(mentionStart + triggerLength + currentQuery.length);
 		const insert = `${rememberPickedMention(entry)} `;
 		const newValue = before + insert + after;
 		const pos = before.length + insert.length;
@@ -306,6 +313,7 @@ export function mountFileMentionPicker(
 		window.clearTimeout(filterTimer);
 		renderSeq++;
 		mentionStart = -1;
+		triggerLength = 1;
 		currentQuery = '';
 	};
 
@@ -442,18 +450,19 @@ export function mountFileMentionPicker(
 		if (e.key === 'Enter')  { e.preventDefault(); if (entries[activeIndex]) { selectEntry(entries[activeIndex]); } }
 		if (e.key === 'Escape') {
 			e.stopPropagation();
-			// Clean up only an accidental, bare "@": caret right after it, nothing
-			// typed yet, no selection. Any query or surrounding text is left intact.
+			// Clean up only an accidental, bare "@" / "@@": caret right after it,
+			// nothing typed yet, no selection. Any query or surrounding text is left intact.
 			const at = mentionStart;
+			const length = triggerLength;
 			const isBareTrigger =
 				at >= 0 &&
-				textarea.value[at] === '@' &&
-				textarea.selectionStart === at + 1 &&
+				textarea.value.slice(at, at + length) === '@'.repeat(length) &&
+				textarea.selectionStart === at + length &&
 				textarea.selectionStart === textarea.selectionEnd;
 			closeDropdown();
 			if (isBareTrigger) {
 				const value = textarea.value;
-				textarea.value = value.slice(0, at) + value.slice(at + 1);
+				textarea.value = value.slice(0, at) + value.slice(at + length);
 				textarea.setSelectionRange(at, at);
 				textarea.dispatchEvent(new Event('input', { bubbles: true }));
 			}
@@ -465,14 +474,19 @@ export function mountFileMentionPicker(
 		const value = textarea.value;
 		const caret = textarea.selectionStart ?? 0;
 
-		// Scan backwards from caret to find an "@" not preceded by word char
+		// Scan backwards from caret to the trigger: "@" (or "@@" for files only)
+		// at the start or right after whitespace.
+		const isTriggerStart = (i: number) => i === 0 || /\s/.test(value[i - 1]);
 		let atPos = -1;
+		let atLength = 1;
 		for (let i = caret - 1; i >= 0; i--) {
 			const ch = value[i];
 			if (ch === '@') {
-				// valid trigger: at start or preceded by whitespace
-				if (i === 0 || /\s/.test(value[i - 1])) {
+				if (isTriggerStart(i)) {
 					atPos = i;
+				} else if (value[i - 1] === '@' && isTriggerStart(i - 1)) {
+					atPos = i - 1;
+					atLength = 2;
 				}
 				break;
 			}
@@ -488,7 +502,8 @@ export function mountFileMentionPicker(
 		}
 
 		mentionStart = atPos;
-		currentQuery = value.slice(atPos + 1, caret);
+		triggerLength = atLength;
+		currentQuery = value.slice(atPos + atLength, caret);
 		window.clearTimeout(filterTimer);
 		filterTimer = window.setTimeout(() => {
 			void openDropdown();
