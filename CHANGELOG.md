@@ -24,6 +24,9 @@ Following VS Code best practices, F1 uses semantic versioning for all releases.
 <!-- --- -->
 
 ---
+## [2.3.0] - 2026-12-08
+
+---
 ## [2.2.1] - 2026-10-26
 - **Fix**: Stop terminal IPC traffic and timers after a failed or disconnected PTY host, preventing repeated channel-closed errors.
 - **Fix**: Show the original native loader failure and the Node runtime used by CLI Hub.
